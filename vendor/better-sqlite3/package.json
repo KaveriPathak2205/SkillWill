@@ -1,0 +1,7 @@
+{
+  "name": "better-sqlite3",
+  "version": "12.4.1",
+  "description": "Import stub so Drizzle can load. SkillLoop passes a node:sqlite client and does not construct this class.",
+  "main": "index.cjs",
+  "types": "index.d.ts"
+}
