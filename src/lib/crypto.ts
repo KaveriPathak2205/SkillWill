@@ -4,6 +4,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt, timi
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
+import { dataDir } from "./data-dir";
 
 const scryptAsync = promisify(scrypt);
 
@@ -13,7 +14,7 @@ function encryptionKey() {
     const decoded = Buffer.from(fromEnv, "base64");
     if (decoded.length === 32) return decoded;
   }
-  const file = path.join(process.cwd(), "data", "dev-key");
+  const file = path.join(dataDir(), "dev-key");
   if (fs.existsSync(file)) return Buffer.from(fs.readFileSync(file, "utf8").trim(), "base64");
   const key = randomBytes(32);
   fs.mkdirSync(path.dirname(file), { recursive: true });

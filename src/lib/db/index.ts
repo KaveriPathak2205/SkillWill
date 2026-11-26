@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { drizzle } from "drizzle-orm/better-sqlite3";
+import { dataDir } from "../data-dir";
 import * as schema from "./schema";
 
 type Statement = {
@@ -62,7 +63,7 @@ function openClient(file: string): SqliteClient {
 }
 
 function createDatabase() {
-  const dir = path.join(process.cwd(), "data");
+  const dir = dataDir();
   fs.mkdirSync(dir, { recursive: true });
   const client = openClient(path.join(dir, "skillloop.db"));
   client.exec(`
