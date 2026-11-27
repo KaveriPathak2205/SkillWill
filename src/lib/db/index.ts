@@ -5,6 +5,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { dataDir } from "../data-dir";
+import { readRemoteDatabase, uploadDatabase, usesRemoteDb } from "./remote";
 import * as schema from "./schema";
 
 type Statement = {
@@ -22,13 +23,33 @@ type SqliteClient = {
   prepare: (sql: string) => Statement;
 };
 
-const globalForDb = globalThis as unknown as { skillloop?: ReturnType<typeof drizzle<typeof schema>> };
+type LiveDb = ReturnType<typeof drizzle<typeof schema>>;
 
-function openClient(file: string): SqliteClient {
+type DbState = {
+  raw: DatabaseSync | null;
+  live: LiveDb | null;
+  etag: string;
+  dirty: boolean;
+};
+
+const globalForDb = globalThis as unknown as { skillloopState?: DbState };
+const state: DbState = globalForDb.skillloopState ?? { raw: null, live: null, etag: "", dirty: false };
+globalForDb.skillloopState = state;
+
+let opening = false;
+
+function markDirty() {
+  if (!opening) state.dirty = true;
+}
+
+function openClient(file: string): { client: SqliteClient; raw: DatabaseSync } {
   const db = new DatabaseSync(file);
   return {
+    raw: db,
+    client: {
     exec(sql) {
       db.exec(sql);
+      markDirty();
     },
     prepare(sql) {
       const stmt = db.prepare(sql);
@@ -48,6 +69,7 @@ function openClient(file: string): SqliteClient {
       return {
         run(...params: unknown[]) {
           const info = stmt.run(...(params as never[]));
+          markDirty();
           return { changes: Number(info.changes), lastInsertRowid: info.lastInsertRowid };
         },
         all(...params: unknown[]) {
@@ -59,15 +81,29 @@ function openClient(file: string): SqliteClient {
         raw: () => raw,
       };
     },
+    },
   };
 }
 
+function databasePath() {
+  return path.join(dataDir(), "skillloop.db");
+}
+
 function createDatabase() {
+  opening = true;
+  try {
+  if (state.raw) {
+    state.raw.close();
+    state.raw = null;
+    state.live = null;
+  }
   const dir = dataDir();
   fs.mkdirSync(dir, { recursive: true });
-  const client = openClient(path.join(dir, "skillloop.db"));
+  const opened = openClient(databasePath());
+  state.raw = opened.raw;
+  const client = opened.client;
   client.exec(`
-    PRAGMA journal_mode = WAL;
+    PRAGMA journal_mode = ${usesRemoteDb() ? "DELETE" : "WAL"};
     PRAGMA foreign_keys = ON;
     PRAGMA busy_timeout = 5000;
 
@@ -238,11 +274,83 @@ function createDatabase() {
       window_start INTEGER NOT NULL
     );
   `);
-  return drizzle(client as never, { schema });
+  state.live = drizzle(client as never, { schema });
+  return state.live;
+  } finally {
+    opening = false;
+  }
 }
 
-export const db = globalForDb.skillloop ?? createDatabase();
-globalForDb.skillloop = db;
+function currentDatabase() {
+  if (!state.live) createDatabase();
+  return state.live as LiveDb;
+}
+
+export const db = new Proxy({} as LiveDb, {
+  get(_target, prop) {
+    const current = currentDatabase();
+    const value = Reflect.get(current as object, prop, current);
+    return typeof value === "function" ? value.bind(current) : value;
+  },
+});
+
+let queue: Promise<unknown> = Promise.resolve();
+
+function enqueue<T>(task: () => Promise<T>): Promise<T> {
+  const run = queue.then(task, task);
+  queue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+export function prepareDatabase() {
+  return enqueue(async () => {
+    if (!usesRemoteDb()) {
+      if (!state.live) createDatabase();
+      return;
+    }
+    const remote = await readRemoteDatabase();
+    if (remote && remote.etag === state.etag && state.live) return;
+    if (remote) {
+      fs.mkdirSync(dataDir(), { recursive: true });
+      const file = databasePath();
+      const download = `${file}.download`;
+      fs.writeFileSync(download, remote.bytes);
+      if (state.raw) {
+        state.raw.close();
+        state.raw = null;
+        state.live = null;
+      }
+      for (const extra of ["-wal", "-shm"]) {
+        const sidecar = `${file}${extra}`;
+        if (fs.existsSync(sidecar)) fs.rmSync(sidecar);
+      }
+      if (fs.existsSync(file)) fs.rmSync(file);
+      fs.renameSync(download, file);
+    }
+    createDatabase();
+    state.etag = remote?.etag ?? "";
+    if (!remote) {
+      state.etag = await uploadDatabase(fs.readFileSync(databasePath()));
+      state.dirty = false;
+    }
+  });
+}
+
+export function persistDatabase() {
+  return enqueue(async () => {
+    if (!usesRemoteDb() || !state.dirty || !state.live || !state.raw) return;
+    try {
+      state.raw.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+    } catch {
+      // DELETE journal mode has nothing to checkpoint.
+    }
+    state.etag = await uploadDatabase(fs.readFileSync(databasePath()));
+    state.dirty = false;
+  });
+}
 
 type RawClient = {
   exec: (sql: string) => void;

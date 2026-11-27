@@ -68,6 +68,7 @@ import {
   updateUser,
   upsertConnection,
 } from "../db/queries";
+import { persistDatabase, prepareDatabase } from "../db";
 import {
   DEMO_CODE_COOKIE,
   RESET_CODE_COOKIE,
@@ -97,6 +98,7 @@ const passwordSchema = z.string().min(12, "Use at least 12 characters.").max(200
 const tones = ["professional", "casual", "storytelling"] as const;
 
 export async function dispatch(req: Request, path: string[]) {
+  await prepareDatabase();
   const route = path.join("/");
   const method = req.method;
   try {
@@ -136,6 +138,8 @@ export async function dispatch(req: Request, path: string[]) {
   } catch (error) {
     console.error(error instanceof Error ? error.name : "internal");
     return jsonError("internal", "Something broke on our side.", 500);
+  } finally {
+    await persistDatabase();
   }
 }
 

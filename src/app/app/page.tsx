@@ -1,4 +1,5 @@
 import { Editor } from "@/components/editor";
+import { persistDatabase } from "@/lib/db";
 import { connectionStatus, createEntry, getConnection, getEntry, getOrCreateWeekEntry, latestFlags, latestOutputs, publicEntry, publicFlag, publicOutput } from "@/lib/db/queries";
 import { requireAppUser } from "@/lib/guards";
 import { notFound, redirect } from "next/navigation";
@@ -8,6 +9,7 @@ export default async function EditorPage({ searchParams }: { searchParams: Promi
   const params = await searchParams;
   if (params.fresh === "1") {
     const created = createEntry(user.id);
+    await persistDatabase();
     redirect(`/app?entry=${created.id}`);
   }
   let restored = false;
@@ -21,6 +23,7 @@ export default async function EditorPage({ searchParams }: { searchParams: Promi
     restored = result.restored;
   }
   const linked = getConnection(user.id, "linkedin");
+  await persistDatabase();
   return (
     <Editor
       key={current.id}

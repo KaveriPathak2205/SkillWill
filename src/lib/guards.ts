@@ -14,7 +14,7 @@ export async function redirectIfSignedIn() {
 
 export async function requireVerifiedUser() {
   const current = await currentSession();
-  if (!current) redirect("/login");
+  if (!current) redirect("/login?expired=1");
   if (!current.user.emailVerifiedAt) redirect("/verify");
   return current.user;
 }
@@ -33,7 +33,7 @@ export async function requireOnboardingUser() {
 
 export async function requireVerifyUser() {
   const current = await currentSession();
-  if (!current) redirect("/login");
+  if (!current) redirect("/login?expired=1");
   if (current.user.emailVerifiedAt) redirect(current.user.onboardedAt ? "/app" : "/onboarding/platforms");
   return current.user;
 }

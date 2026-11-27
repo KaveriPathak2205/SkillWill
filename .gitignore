@@ -6,3 +6,4 @@ data
 *.log
 tsconfig.tsbuildinfo
 .vercel
+.env*.local

@@ -3,6 +3,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import { randomUUID } from "node:crypto";
 import { safeEqual } from "./crypto";
+import { prepareDatabase } from "./db";
 import { findSession, getUserById, type Profile } from "./db/queries";
 
 export const SESSION_COOKIE = "sl_session";
@@ -67,6 +68,7 @@ export async function assertCsrf(req: Request) {
 }
 
 export async function currentSession() {
+  await prepareDatabase();
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
